@@ -22,7 +22,7 @@ export async function selectGatewayModel(baseUrl, apiKey, model, options = {}) {
   while (result.job_id && !["completed", "ready", "failed", "cancelled"].includes(result.status)) {
     if (Date.now() >= deadline) throw new Error(`Timed out waiting for ${model} to load`);
     options.onProgress?.(result.message ?? `Loading ${model} on AI server`);
-    await pause(options.pollMs ?? 1500);
+    await pause(options.pollMs ?? 250);
     result = await request(`/v1/models/selection?job_id=${encodeURIComponent(result.job_id)}`);
   }
   if (!["ready", "completed"].includes(result.status)) {

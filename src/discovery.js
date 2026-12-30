@@ -53,10 +53,12 @@ export function mapModels(modelsPayload, modelInfoPayload, providerId, requestBa
       entry.supports_vision,
     );
     const supportsReasoning = booleanValue(
+      row.supports_reasoning_effort,
       info.supports_reasoning,
       info.supports_reasoning_effort,
       entry.supports_reasoning,
     );
+    const supportsReasoningEffort = row.supports_reasoning_effort === true;
 
     const contextWindow = finitePositive(info.context_window, info.max_input_tokens,
       info.max_tokens, entry.context_window, row.context_window) ?? DEFAULT_CONTEXT_WINDOW;
@@ -72,6 +74,9 @@ export function mapModels(modelsPayload, modelInfoPayload, providerId, requestBa
       api: "openai-completions",
       baseUrl: requestBaseUrl,
       reasoning: supportsReasoning,
+      ...(supportsReasoningEffort && row.reasoning_effort_off === "off" ? {
+        thinkingLevelMap: { off: "off", minimal: "low", medium: "high", max: "xhigh" },
+      } : {}),
       input: supportsVision ? ["text", "image"] : ["text"],
       cost: {
         input: perMillion(info.input_cost_per_token),
@@ -86,7 +91,7 @@ export function mapModels(modelsPayload, modelInfoPayload, providerId, requestBa
         sessionAffinityFormat: "openrouter",
         supportsStore: false,
         supportsDeveloperRole: false,
-        supportsReasoningEffort: false,
+        supportsReasoningEffort,
         maxTokensField: "max_tokens",
       },
     });

@@ -6,6 +6,17 @@ test("normalizes gateway URLs", () => {
   assert.equal(normalizeBaseUrl("https://ai.example.com/v1/"), "https://ai.example.com");
 });
 
+test("enables native effort and explicit Off for advertised Qwen4 profiles", () => {
+  const [qwen, other] = mapModels({ data: [
+    { id: "Qwen4 XS", supports_reasoning_effort: true, reasoning_effort_off: "off" },
+    { id: "another-model" },
+  ] }, undefined, "openapi", "http://gateway/v1");
+  assert.equal(qwen.reasoning, true);
+  assert.equal(qwen.compat.supportsReasoningEffort, true);
+  assert.deepEqual(qwen.thinkingLevelMap, { off: "off", minimal: "low", medium: "high", max: "xhigh" });
+  assert.equal(other.compat.supportsReasoningEffort, false);
+});
+
 test("deduplicates /v1/models and enriches model metadata", () => {
   const models = mapModels(
     { data: [{ id: "example-model" }, { id: "example-model" }] },
