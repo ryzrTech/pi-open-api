@@ -5,6 +5,7 @@ import { setupGatewayCostTracking } from "./cost.js";
 import { configureGatewayTls } from "./tls.js";
 import { setupGatewayModelSelection } from "./selection.js";
 import { withSessionHeader } from "./session.js";
+import { setupInferenceProgress } from "./inference-progress.js";
 
 const PROVIDER_ID = "OpenAPI";
 const PROVIDER_NAME = "OpenAPI";
@@ -102,6 +103,7 @@ export default function registerAiGateway(pi) {
   });
 
   pi.registerProvider(provider);
+  setupInferenceProgress(pi, PROVIDER_ID);
   setupGatewayCostTracking(pi, PROVIDER_ID);
   setupGatewayModelSelection(pi, async (ctx) => {
     const resolved = await ctx.modelRegistry.getProviderAuth(PROVIDER_ID);

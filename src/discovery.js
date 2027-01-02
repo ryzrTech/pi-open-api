@@ -1,6 +1,9 @@
+import { registerProgressModels } from "./inference-progress.js";
+
 const DEFAULT_TIMEOUT_MS = 10_000;
 const DEFAULT_CONTEXT_WINDOW = 128_000;
 const DEFAULT_MAX_TOKENS = 16_384;
+const PROGRESS_PROFILE_IDS = new Set(["qwen4", "qwen4r"]);
 
 export function normalizeBaseUrl(value) {
   return String(value ?? "")
@@ -26,13 +29,48 @@ function booleanValue(...values) {
   return values.some((value) => value === true || value === "true" || value === 1);
 }
 
+function explicitBoolean(...values) {
+  for (const value of values) {
+    if (value === true || value === "true") return true;
+    if (value === false || value === "false") return false;
+  }
+  return undefined;
+}
+
+function isSingleSystemMessageModel(id, row, entry, info) {
+  const engineAdapter = String(
+    row?.engine_adapter ??
+    info?.engine_adapter ??
+    entry?.engine_adapter ??
+    info?.remote_host_profile?.engine ??
+    "",
+  ).trim().toLowerCase();
+  if (engineAdapter === "ternary") return true;
+  return /\b(?:bonsai|ternary)\b/i.test(id);
+}
+
+function advertisesProgress(row, entry, info) {
+  if (booleanValue(
+    row?.supports_prompt_progress,
+    info?.supports_prompt_progress,
+    entry?.supports_prompt_progress,
+    row?.supports_inference_progress,
+    info?.supports_inference_progress,
+    entry?.supports_inference_progress,
+  )) {
+    return true;
+  }
+  const profileId = String(info?.remote_host_profile?.profile_id ?? "").trim().toLowerCase();
+  return PROGRESS_PROFILE_IDS.has(profileId);
+}
+
 function metadataFor(id, metadata) {
   const entry = metadata.get(id) ?? {};
   const info = entry.model_info ?? {};
   return { entry, info };
 }
 
-export function mapModels(modelsPayload, modelInfoPayload, providerId, requestBaseUrl) {
+export function mapModels(modelsPayload, modelInfoPayload, providerId, requestBaseUrl, options = {}) {
   const metadata = new Map();
   for (const entry of modelInfoPayload?.data ?? []) {
     const id = entry?.model_name ?? entry?.id;
@@ -41,6 +79,7 @@ export function mapModels(modelsPayload, modelInfoPayload, providerId, requestBa
 
   const seen = new Set();
   const models = [];
+  const progressModelIds = [];
   for (const row of modelsPayload?.data ?? []) {
     const id = typeof row?.id === "string" ? row.id.trim() : "";
     if (!id || seen.has(id)) continue;
@@ -59,6 +98,16 @@ export function mapModels(modelsPayload, modelInfoPayload, providerId, requestBa
       entry.supports_reasoning,
     );
     const supportsReasoningEffort = row.supports_reasoning_effort === true;
+    const explicitMidConvoSystem = explicitBoolean(
+      row.supports_mid_convo_system_messages,
+      info.supports_mid_convo_system_messages,
+      entry.supports_mid_convo_system_messages,
+    );
+    const supportsMidConvoSystemMessages =
+      explicitMidConvoSystem ?? !isSingleSystemMessageModel(id, row, entry, info);
+    if (advertisesProgress(row, entry, info)) {
+      progressModelIds.push(id);
+    }
 
     const contextWindow = finitePositive(info.context_window, info.max_input_tokens,
       info.max_tokens, entry.context_window, row.context_window) ?? DEFAULT_CONTEXT_WINDOW;
@@ -92,11 +141,13 @@ export function mapModels(modelsPayload, modelInfoPayload, providerId, requestBa
         supportsStore: false,
         supportsDeveloperRole: false,
         supportsReasoningEffort,
+        supportsMidConvoSystemMessages,
         maxTokensField: "max_tokens",
       },
     });
   }
 
+  registerProgressModels(progressModelIds, { replace: options.replaceProgressModels === true });
   return models;
 }
 
@@ -147,7 +198,9 @@ export async function discoverModels(baseUrl, apiKey, options = {}) {
     );
   }
 
-  const models = mapModels(modelsPayload, modelInfoPayload, options.providerId, `${base}/v1`);
+  const models = mapModels(modelsPayload, modelInfoPayload, options.providerId, `${base}/v1`, {
+    replaceProgressModels: true,
+  });
   if (models.length === 0) throw new Error("OPENAPI returned no models from /v1/models");
   return models;
 }
